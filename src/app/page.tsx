@@ -2,13 +2,15 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { Popover, PopoverButton, PopoverPanel } from '@headlessui/react';
-import { Info } from 'lucide-react';
+import { ChevronDown, Info } from 'lucide-react';
 import Breadcrumbs from '@/src/components/Breadcrumbs';
 import RankingTableArenaScore from '@/src/components/RankingTableArenaScore';
 import RankingLegend from '@/src/components/RankingLegend';
 import CancelledRoundsNotice, { CancelledRoundsBanner } from '@/src/components/CancelledRoundsNotice';
 import SectionNav, { NavSection } from '@/src/components/SectionNav';
-import TimeSeriesChart from '@/src/components/TimeSeriesChart';
+import LiveForecastPreview from '@/src/components/LiveForecastPreview';
+import ReferenceTopTable from '@/src/components/ReferenceTopTable';
+import MetricSwitch from '@/src/components/MetricSwitch';
 import ArenaParetoChart from '@/src/components/ArenaParetoChart';
 import MaseTrendChart from '@/src/components/MaseTrendChart';
 import {
@@ -20,12 +22,8 @@ import {
   FilterOptions,
   ScoreMetric,
 } from '@/src/services/modelService';
-import { getDefinitionRounds } from '@/src/services/definitionService';
-import type { DefinitionRound } from '@/src/types/challenge';
-import type { TrackView } from '@/src/lib/tracks';
-
-const DEFINITION_ID:number = parseInt(process.env.NEXT_PUBLIC_DEFINITION_ID || '225');
-const SERIES_ID:number = parseInt(process.env.NEXT_PUBLIC_SERIES_ID || '1373');
+import { LIVE_DEFINITION_ID, LIVE_SERIES_ID, useLiveRound } from '@/src/hooks/useLiveRound';
+import { REFERENCE_MODELS_REPO_URL, type TrackView } from '@/src/lib/tracks';
 
 /**
  * Jump-menu entries, in page order — the `id` of each has to match the
@@ -34,6 +32,7 @@ const SERIES_ID:number = parseInt(process.env.NEXT_PUBLIC_SERIES_ID || '1373');
  */
 const PAGE_SECTIONS: NavSection[] = [
   { id: 'live-forecast', label: 'Live Forecast' },
+  { id: 'reference-top', label: 'Reference Top 10' },
   { id: 'overall-ranking', label: 'Overall Ranking' },
   { id: 'mase-trend', label: 'MASE over Time' },
   { id: 'pareto-front', label: 'Size vs. Score' },
@@ -163,8 +162,7 @@ export default function Home() {
    */
   const filterOptionsRef = useRef<FilterOptions | null>(null);
   const [isMounted, setIsMounted] = useState(false);
-  const [oldestActiveRound, setOldestActiveRound] = useState<DefinitionRound | null>(null);
-  const [roundLoading, setRoundLoading] = useState(true);
+  const { round: liveRound, loading: roundLoading } = useLiveRound();
 
   // Format calculation date for display
   const formatCalculationDateLabel = (dateStr: string, isMonthEnd: boolean) => {
@@ -242,30 +240,6 @@ export default function Home() {
     return () => setIsMounted(false);
   }, []);
 
-  // Fetch oldest active round
-  useEffect(() => {
-    const fetchOldestActiveRound = async () => {
-      try {
-        setRoundLoading(true);
-        const response = await getDefinitionRounds(DEFINITION_ID, { status: 'active' });
-        
-        if (response.items && response.items.length > 0) {
-          // Sort by start_time to get the oldest
-          const sorted = [...response.items].sort((a, b) => 
-            new Date(a.start_time).getTime() - new Date(b.start_time).getTime()
-          );
-          setOldestActiveRound(sorted[0]);
-        }
-      } catch (error) {
-        console.error('Error fetching active rounds:', error);
-      } finally {
-        setRoundLoading(false);
-      }
-    };
-
-    fetchOldestActiveRound();
-  }, []);
-
   useEffect(() => {
     if (!isMounted) return;
 
@@ -329,7 +303,7 @@ export default function Home() {
 
   // `loading` covers the rankings only, and is applied to the boards inside the
   // ranking sections rather than to the whole page. Returning a different tree
-  // here would unmount TimeSeriesChart every time the flag moves, throwing away
+  // here would unmount LiveForecastPreview every time the flag moves, throwing away
   // the data it had already fetched and making it start over. Nothing in the
   // chart depends on the rankings, so it renders on its own schedule.
   //
@@ -340,11 +314,11 @@ export default function Home() {
     <div className="min-h-screen bg-gray-50 p-4 sm:p-6 lg:p-8">
       <main className="max-w-7xl mx-auto">
         <Breadcrumbs items={[{ label: 'Rankings', href: '/' }]} />
-        <div className="mb-8">
-          <h1 className="text-3xl font-bold text-gray-900">
+        <div className="mb-4 sm:mb-6">
+          <h1 className="text-xl sm:text-3xl font-bold text-gray-900">
             TS-Arena – Live Time-Series Forecasting Benchmark
           </h1>
-          <p className="mt-2 text-gray-600">
+          <p className="mt-1 sm:mt-2 text-sm sm:text-base text-gray-600">
             Forecasting models compete in multiple real-time forecasting challenges per day on live real data. Rankings update multiple times daily.
           </p>
         </div>
@@ -357,37 +331,76 @@ export default function Home() {
           <SectionNav sections={PAGE_SECTIONS} />
 
           <div className="min-w-0 lg:col-start-2 lg:row-start-1">
-            {/* Time Series Chart Section */}
-            <section id="live-forecast" className="mb-8 scroll-mt-20 lg:scroll-mt-8">
-              {roundLoading ? (
-                <div className="bg-white rounded-lg shadow-md p-4 sm:p-6 lg:p-8">
-                  <div className="flex items-center justify-center">
-                    <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-500"></div>
-                    <span className="ml-3 text-gray-600">Loading time series data...</span>
+            {/* Live preview and Reference Track top 10 side by side on wide screens. */}
+            <div className="mb-6 sm:mb-8 grid gap-6 xl:grid-cols-2">
+              <section id="live-forecast" className="min-w-0 flex flex-col scroll-mt-20 lg:scroll-mt-8">
+                {/* On a phone the card's own "Live now" header is title enough. */}
+                <div className="hidden sm:flex min-h-8 items-center mb-2">
+                  <h2 className="text-lg sm:text-xl font-semibold text-gray-900">Live Forecast</h2>
+                </div>
+                {roundLoading ? (
+                  <div className="flex flex-1 items-center justify-center rounded-lg bg-white p-8 shadow-md text-sm text-gray-500">
+                    <span className="mr-3 h-5 w-5 animate-spin rounded-full border-b-2 border-blue-500" aria-hidden="true" />
+                    Loading live forecasts...
                   </div>
+                ) : liveRound ? (
+                  <div className="flex-1">
+                    <LiveForecastPreview
+                      key={liveRound.id}
+                      roundId={liveRound.id}
+                      roundName={liveRound.name || liveRound.round_name}
+                      definitionId={LIVE_DEFINITION_ID}
+                      seriesId={LIVE_SERIES_ID}
+                      horizon={liveRound.horizon}
+                      fullViewHref="/live"
+                    />
+                  </div>
+                ) : (
+                  <div className="flex flex-1 items-center justify-center rounded-lg bg-white p-8 shadow-md text-sm text-gray-500">
+                    No active rounds available at the moment.
+                  </div>
+                )}
+              </section>
+
+              <section id="reference-top" className="min-w-0 flex flex-col scroll-mt-20 lg:scroll-mt-8">
+                <div className="flex min-h-8 flex-wrap items-center justify-between gap-2 mb-2">
+                  <h2 className="text-lg sm:text-xl font-semibold text-gray-900">
+                    Reference<span className="hidden min-[400px]:inline"> Track</span>{' '}
+                    <span className="font-normal text-gray-500">· Top 10</span>
+                  </h2>
+                  <MetricSwitch value={metric} onChange={setMetric} />
                 </div>
-              ) : oldestActiveRound ? (
-                <TimeSeriesChart
-                  challengeId={oldestActiveRound.id}
-                  challengeName={oldestActiveRound.name || oldestActiveRound.round_name}
-                  challengeDescription={oldestActiveRound.description}
-                  frequency={oldestActiveRound.frequency}
-                  horizon={oldestActiveRound.horizon}
-                  seriesId={SERIES_ID}
-                  on_title_page={true}
-                  definitionId={DEFINITION_ID}
-                />
-              ) : (
-                <div className="bg-white rounded-lg shadow-md p-4 sm:p-6 lg:p-8 text-center text-gray-500">
-                  <p>No active rounds available at the moment.</p>
+                <div className="flex-1">
+                  {loading ? (
+                    <RankingPlaceholder />
+                  ) : loadFailed ? (
+                    <RankingUnavailable />
+                  ) : (
+                    <ReferenceTopTable rankings={board.overall} metric={metric} />
+                  )}
                 </div>
-              )}
-            </section>
+                <p className="mt-2 text-xs text-gray-500">
+                  Models from{' '}
+                  <a
+                    href={REFERENCE_MODELS_REPO_URL}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="underline hover:text-gray-700"
+                  >
+                    ts-arena-models
+                  </a>
+                  , run by TS-Arena on identical context.{' '}
+                  <a href="#overall-ranking" className="font-medium text-blue-600 hover:text-blue-700">
+                    All models ↓
+                  </a>
+                </p>
+              </section>
+            </div>
 
             {/* Overall Ranking */}
-            <section id="overall-ranking" className="mb-8 scroll-mt-20 lg:scroll-mt-8">
+            <section id="overall-ranking" className="mb-6 sm:mb-8 scroll-mt-20 lg:scroll-mt-8">
               <div className="flex items-center justify-between mb-1">
-                <h2 className="text-2xl font-semibold text-gray-900">Overall Ranking</h2>
+                <h2 className="text-xl sm:text-2xl font-semibold text-gray-900">Overall Ranking</h2>
 
                 {/* Calculation Month Filter */}
                 {/* `relative` sits here, not on the Popover: the Popover box is only as
@@ -436,18 +449,27 @@ export default function Home() {
                   </select>
                 </div>
               </div>
-              <p className="text-sm text-gray-600 mb-2">
-                Aggregated scores across all challenge definitions and time series.{' '}
-                <RankingLegend /> Updated multiple times a day.
+              <p className="text-sm text-gray-600">
+                Aggregated scores across all challenge definitions and time series, both tracks together.
               </p>
-              <p className="text-sm text-gray-600 mb-4">
-                Models compete in two tracks, shown together by default.{' '}
-                <span className="font-medium text-indigo-700">Reference Track</span> models are
-                implemented in ts-arena-models and run by TS-Arena on exactly the context given at
-                registration.{' '}
-                <span className="font-medium text-teal-700">Open Track</span> models are submitted
-                by participants, with any method and any additional data.
-              </p>
+              <details className="group mb-3 text-sm text-gray-600">
+                <summary className="inline-flex min-h-[32px] cursor-pointer list-none items-center gap-1 font-medium text-blue-600 hover:text-blue-700 [&::-webkit-details-marker]:hidden">
+                  How to read the ranking
+                  <ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180" aria-hidden="true" />
+                </summary>
+                <div className="space-y-2 pb-1">
+                  <p>
+                    <RankingLegend /> Updated multiple times a day.
+                  </p>
+                  <p>
+                    <span className="font-medium text-indigo-700">Reference Track</span> models are
+                    implemented in ts-arena-models and run by TS-Arena on exactly the context given at
+                    registration.{' '}
+                    <span className="font-medium text-teal-700">Open Track</span> models are submitted
+                    by participants, with any method and any additional data.
+                  </p>
+                </div>
+              </details>
               {loading ? (
                 <RankingPlaceholder />
               ) : loadFailed ? (
@@ -465,8 +487,8 @@ export default function Home() {
             </section>
 
             {/* Weekly 30-day MASE */}
-            <section id="mase-trend" className="mb-8 scroll-mt-20 lg:scroll-mt-8">
-              <h2 className="text-2xl font-semibold text-gray-900 mb-1">MASE over Time</h2>
+            <section id="mase-trend" className="mb-6 sm:mb-8 scroll-mt-20 lg:scroll-mt-8">
+              <h2 className="text-xl sm:text-2xl font-semibold text-gray-900 mb-1">MASE over Time</h2>
               <p className="text-sm text-gray-600 mb-4">
                 Each model&apos;s 30-day MASE, week by week. Lower is better.
               </p>
@@ -479,8 +501,8 @@ export default function Home() {
             </section>
 
             {/* Model size vs. Arena Score */}
-            <section id="pareto-front" className="mb-8 scroll-mt-20 lg:scroll-mt-8">
-              <h2 className="text-2xl font-semibold text-gray-900 mb-1">Model Size vs. Arena Score</h2>
+            <section id="pareto-front" className="mb-6 sm:mb-8 scroll-mt-20 lg:scroll-mt-8">
+              <h2 className="text-xl sm:text-2xl font-semibold text-gray-900 mb-1">Model Size vs. Arena Score</h2>
               <p className="text-sm text-gray-600 mb-4">
                 How much accuracy each model size buys. The line marks the best score reached at each size.
               </p>
@@ -500,9 +522,9 @@ export default function Home() {
             </section>
 
             {/* Rankings by Challenge Definition */}
-            <section id="rankings-by-challenge" className="mb-8 scroll-mt-20 lg:scroll-mt-8">
+            <section id="rankings-by-challenge" className="mb-6 sm:mb-8 scroll-mt-20 lg:scroll-mt-8">
               <div className="flex flex-wrap items-center justify-between gap-3 mb-2">
-                <h2 className="text-2xl font-semibold text-gray-900">Rankings by Challenge</h2>
+                <h2 className="text-xl sm:text-2xl font-semibold text-gray-900">Rankings by Challenge</h2>
                 <select
                   value={effectiveDefinitionId ?? ''}
                   onChange={(e) => setSelectedDefinitionId(Number(e.target.value))}
@@ -544,9 +566,9 @@ export default function Home() {
             </section>
 
             {/* Rankings by Frequency/Horizon */}
-            <section id="rankings-by-frequency-horizon" className="mb-8 scroll-mt-20 lg:scroll-mt-8">
+            <section id="rankings-by-frequency-horizon" className="mb-6 sm:mb-8 scroll-mt-20 lg:scroll-mt-8">
               <div className="flex flex-wrap items-center justify-between gap-3 mb-2">
-                <h2 className="text-2xl font-semibold text-gray-900">Rankings by Frequency &amp; Horizon Combinations</h2>
+                <h2 className="text-xl sm:text-2xl font-semibold text-gray-900">Rankings by Frequency &amp; Horizon Combinations</h2>
                 <div className="flex flex-wrap items-center gap-3">
                   <label className="flex items-center gap-1.5 text-sm text-gray-600">
                     <span>Frequency</span>

@@ -165,32 +165,32 @@ function ThirtyDayCell({ value }: { value: ThirtyDayValue }) {
   return <span className="text-right block">{value.text}</span>;
 }
 
-/** Label and value line of a mobile card. */
-function CardLine({ label, children }: { label: string; children: React.ReactNode }) {
+/** Label-over-value cell of a mobile card's stat row. */
+function CardStat({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="flex items-baseline justify-between gap-3">
-      <span className="text-gray-500">{label}</span>
-      {children}
+    <div className="min-w-0">
+      <div className="text-[11px] uppercase tracking-wide text-gray-400">{label}</div>
+      <div className="truncate text-sm text-gray-900 tabular-nums">{children}</div>
     </div>
   );
 }
 
-function ThirtyDayLine({ label, value }: { label: string; value: ThirtyDayValue }) {
+function ThirtyDayStat({ label, value }: { label: string; value: ThirtyDayValue }) {
   return (
-    <CardLine label={label}>
+    <CardStat label={label}>
       {value.text === null ? (
         <WithReason reason={value.hint} className="text-gray-400">
           –
           {value.short && (
-            <span className="ml-1.5 text-xs text-gray-500" aria-hidden="true">
+            <span className="ml-1 text-xs text-gray-500" aria-hidden="true">
               {value.short}
             </span>
           )}
         </WithReason>
       ) : (
-        <span className="text-gray-900">{value.text}</span>
+        value.text
       )}
-    </CardLine>
+    </CardStat>
   );
 }
 
@@ -411,9 +411,9 @@ export default function RankingTableArenaScore({
               key={row.id}
               type="button"
               onClick={() => handleRowClick(String(model.model_id))}
-              className={`w-full text-left bg-white border border-gray-200 border-l-4 ${trackAccent(model)} rounded-lg shadow-sm hover:shadow-md transition-shadow p-3`}
+              className={`w-full text-left bg-white border border-gray-200 border-l-4 ${trackAccent(model)} rounded-lg shadow-sm hover:shadow-md transition-shadow px-3 py-2.5`}
             >
-              <div className="flex items-start gap-3">
+              <div className="flex items-start gap-2.5">
                 {rank.bounds ? (
                   <WithReason reason={rank.title} className={`${RANK_PILL} text-gray-700`}>
                     {rank.bounds.place ?? rank.text}
@@ -424,7 +424,8 @@ export default function RankingTableArenaScore({
                   </span>
                 )}
                 <span className="min-w-0 flex-1 text-sm font-medium text-gray-900 break-words">
-                  {model.model_name}
+                  {model.model_name}{' '}
+                  <span className="align-middle"><TrackBadge track={model.track} /></span>
                   {!rank.ranked && (
                     <WithReason reason={rank.title} className="block text-xs font-normal text-gray-500">
                       {rank.text}
@@ -441,25 +442,22 @@ export default function RankingTableArenaScore({
                     </span>
                   )}
                 </span>
-                <TrackBadge track={model.track} />
+                <span className="shrink-0 text-right">
+                  <span className="block text-base font-semibold text-gray-900 tabular-nums">
+                    {model.score === null ? '–' : formatScore(model.score)}
+                  </span>
+                  {interval && (
+                    <WithReason reason="95 % confidence interval" className="block text-xs text-gray-500 tabular-nums">
+                      {interval}
+                    </WithReason>
+                  )}
+                </span>
               </div>
 
-              <div className="mt-3 space-y-1 text-sm">
-                <CardLine label="Arena Score">
-                  <span className="text-gray-900 font-semibold">
-                    {model.score === null ? '–' : formatScore(model.score)}
-                    {interval && (
-                      <WithReason reason="95 % confidence interval" className="ml-1.5 text-xs font-normal text-gray-500">
-                        {interval}
-                      </WithReason>
-                    )}
-                  </span>
-                </CardLine>
-                <ThirtyDayLine label="MASE (30 days)" value={maseThirtyDays(model)} />
-                <ThirtyDayLine label="SQL (30 days)" value={sqlThirtyDays(model)} />
-                <CardLine label="Evaluations">
-                  <span className="text-gray-900">{model.tasks_played.toLocaleString()}</span>
-                </CardLine>
+              <div className="mt-2 grid grid-cols-3 gap-2 border-t border-gray-100 pt-2">
+                <ThirtyDayStat label="MASE 30d" value={maseThirtyDays(model)} />
+                <ThirtyDayStat label="SQL 30d" value={sqlThirtyDays(model)} />
+                <CardStat label="Evaluations">{model.tasks_played.toLocaleString()}</CardStat>
               </div>
             </button>
           );
