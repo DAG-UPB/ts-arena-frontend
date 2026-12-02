@@ -18,6 +18,7 @@ const LINE_COLORS = ['#2563eb', '#dc2626', '#16a34a', '#9333ea', '#ea580c'];
 const OTHER_COLOR = '#d1d5db';
 const BASELINE_COLOR = '#4b5563';
 const WINDOW_DAYS = 365;
+const ALL = 'all';
 
 // ISO week strings sort chronologically, so the cutoff is a plain string comparison.
 function lastYear(weeks: string[]): string[] {
@@ -53,7 +54,7 @@ export default function MaseTrendChart({
   const [histories, setHistories] = useState<Record<string, MaseHistory>>({});
   const [failed, setFailed] = useState<Record<string, boolean>>({});
 
-  const scope = selected && frequencyHorizons.includes(selected) ? selected : frequencyHorizons[0] ?? null;
+  const scope = selected && frequencyHorizons.includes(selected) ? selected : ALL;
 
   // Fetch only once the section is near the viewport, so the first paint of the page does not wait on it.
   useEffect(() => {
@@ -70,9 +71,9 @@ export default function MaseTrendChart({
   }, [visible]);
 
   useEffect(() => {
-    if (!visible || !scope || histories[scope] || failed[scope]) return;
+    if (!visible || histories[scope] || failed[scope]) return;
     let cancelled = false;
-    getMase30dHistory(scope)
+    getMase30dHistory(scope === ALL ? undefined : scope)
       .then((history) => {
         if (!cancelled) setHistories((h) => ({ ...h, [scope]: history }));
       })
@@ -85,7 +86,7 @@ export default function MaseTrendChart({
     };
   }, [visible, scope, histories, failed]);
 
-  const history = scope ? histories[scope] : undefined;
+  const history = histories[scope];
   const weeks = useMemo(() => lastYear(history?.weeks ?? []), [history]);
 
   const { highlighted, others, baseline } = useMemo(() => {
@@ -141,8 +142,9 @@ export default function MaseTrendChart({
   ];
 
   const yaxis = {
-    type: 'log' as const,
-    title: { text: 'MASE (30 days, log scale)' },
+    type: 'linear' as const,
+    rangemode: 'tozero' as const,
+    title: { text: 'MASE (30 days)' },
     gridcolor: '#e5e7eb',
     zeroline: false,
   };
@@ -184,9 +186,7 @@ export default function MaseTrendChart({
       };
 
   let body: React.ReactNode;
-  if (!scope) {
-    body = <p className="p-8 text-center text-gray-500">No scores yet.</p>;
-  } else if (failed[scope]) {
+  if (failed[scope]) {
     body = <p className="p-8 text-center text-gray-500">The MASE history could not be loaded. Please try again later.</p>;
   } else if (!history) {
     body = <p className="p-8 text-center text-gray-500">Loading MASE history...</p>;
@@ -214,11 +214,11 @@ export default function MaseTrendChart({
           </label>
           <select
             id="mase-trend-scope"
-            value={scope ?? ''}
+            value={scope}
             onChange={(e) => setSelected(e.target.value)}
-            disabled={frequencyHorizons.length === 0}
-            className="px-3 py-1.5 text-base sm:text-sm bg-white border border-gray-200 rounded-md text-gray-700 hover:border-gray-300 focus:outline-none focus:border-blue-400 focus:ring-1 focus:ring-blue-400 cursor-pointer disabled:opacity-50"
+            className="px-3 py-1.5 text-base sm:text-sm bg-white border border-gray-200 rounded-md text-gray-700 hover:border-gray-300 focus:outline-none focus:border-blue-400 focus:ring-1 focus:ring-blue-400 cursor-pointer"
           >
+            <option value={ALL}>All frequencies</option>
             {frequencyHorizons.map((fh) => (
               <option key={fh} value={fh}>
                 {formatFrequencyHorizon(fh)}

@@ -247,9 +247,10 @@ export interface MaseHistory {
   models: MaseHistoryModel[];
 }
 
-export async function getMase30dHistory(frequencyHorizon: string): Promise<MaseHistory> {
-  const params = new URLSearchParams({ frequency_horizon: frequencyHorizon });
-  const response = await fetch(`/api/v1/models/mase-30d-history?${params.toString()}`);
+export async function getMase30dHistory(frequencyHorizon?: string): Promise<MaseHistory> {
+  const params = new URLSearchParams(frequencyHorizon ? { frequency_horizon: frequencyHorizon } : {});
+  const query = params.toString();
+  const response = await fetch(`/api/v1/models/mase-30d-history${query ? `?${query}` : ''}`);
   if (!response.ok) {
     throw new Error(`Failed to fetch the MASE history: ${response.status}`);
   }
